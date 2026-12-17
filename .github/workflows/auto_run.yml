@@ -37,3 +37,13 @@ jobs:
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
           FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
         run: python main.py
+              -name: Commit updated language state
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add config/languages_state.json
+          if ! git diff --staged --quiet; then
+            git commit -m "Update language rotation state [skip ci]"
+            git push
+          fi
+
