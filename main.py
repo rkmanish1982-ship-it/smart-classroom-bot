@@ -248,9 +248,10 @@ def main() -> None:
         _state["current_grade"] = _next_grade
         STATE_FILE.write_text(json.dumps(_state, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
+    
+        
               
 
 
 
-if __name__ == "__main__":
-    main()
+
