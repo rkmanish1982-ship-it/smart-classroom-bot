@@ -25,7 +25,15 @@ PHOTO_PATH = os.environ.get("PHOTO_PATH", "photo.jpg").strip()
 VIDEO_OUTPUT_PATH = os.environ.get("VIDEO_OUTPUT_PATH", "classroom_video.mp4").strip()
 TARGET_GRADE = os.environ.get("TARGET_GRADE", "Grade 6").strip()
 TARGET_LANGUAGE = os.environ.get("TARGET_LANGUAGE", "Hindi").strip()
-VIDEO_DURATION_SEC = int(os.environ.get("VIDEO_DURATION_SEC", "15"))
+VIDEO_DURATION_SEC = STATE_FILE = Path("config/languages_state.json")
+if STATE_FILE.exists():
+    _state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    _langs = _state.get("languages", [])
+    _idx = int(_state.get("current_index", 0)) % max(len(_langs), 1)
+    _lang_obj = _langs[_idx] if _langs else {"name": TARGET_LANGUAGE, "native": TARGET_LANGUAGE}
+    TARGET_LANGUAGE = f"{_lang_obj.get('name', TARGET_LANGUAGE)} ({_lang_obj.get('native', '')})".strip()
+    TARGET_GRADE = str(_state.get("current_grade", TARGET_GRADE))
+ int(os.environ.get("VIDEO_DURATION_SEC", "15"))
 
 
 # ---------------- STEP 1: GENERATE LESSON CONTENT ----------------
