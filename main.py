@@ -31,10 +31,10 @@ if STATE_FILE.exists():
     _langs = _state.get("languages", [])
     _idx = int(_state.get("current_index", 0)) % max(len(_langs), 1)
     _lang_obj = _langs[_idx] if _langs else {"name": TARGET_LANGUAGE, "native": TARGET_LANGUAGE}
-    
+
     TARGET_LANGUAGE = f"{_lang_obj.get('name', TARGET_LANGUAGE)} ({_lang_obj.get('native', '')})".strip()
     TARGET_GRADE = str(_state.get("current_grade", TARGET_GRADE))
-VIDEO_DURATION_SEC =int(os.environ.get("VIDEO_DURATION_SEC", "15"))
+VIDEO_DURATION_SEC = int(os.environ.get("VIDEO_DURATION_SEC", "15"))
 
 
 # ---------------- STEP 1: GENERATE LESSON CONTENT ----------------
@@ -185,73 +185,4 @@ def upload_to_youtube(video_path: str, title: str, description: str) -> str:
 
 # ---------------- STEP 4: POST TO FACEBOOK PAGE ----------------
 def post_to_facebook_page(message: str, youtube_url: str = "") -> dict:
-    if not (FB_PAGE_ID and FB_PAGE_TOKEN):
-        raise RuntimeError("Missing FB_PAGE_ID or FB_PAGE_TOKEN environment variable.")
-
-    full_message = message if not youtube_url else f"{message}\n\nWatch on YouTube: {youtube_url}"
-    endpoint = f"https://graph.facebook.com/v22.0/{FB_PAGE_ID}/feed"
-
-    payload = {
-        "message": full_message,
-        "access_token": FB_PAGE_TOKEN,
-    }
-    if youtube_url:
-        payload["link"] = youtube_url
-
-    encoded_data = urllib.parse.urlencode(payload).encode("utf-8")
-    req = urllib.request.Request(endpoint, data=encoded_data, method="POST")
-
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            result = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        error_body = e.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"Facebook API HTTP {e.code}: {error_body}")
-
-    print(f"[FACEBOOK] Posted to page {FB_PAGE_ID}. Response: {result}")
-    return result
-
-
-# ---------------- MAIN PIPELINE ----------------
-def main() -> None:
-    print("[PIPELINE] Starting Smart Classroom automation pipeline...")
-
-    lesson = generate_lesson_content(grade=TARGET_GRADE, language=TARGET_LANGUAGE)
-    video_file = render_video_with_photo(
-        photo_path=PHOTO_PATH,
-        title=lesson["title"],
-        summary=lesson["summary"],
-        output_path=VIDEO_OUTPUT_PATH,
-    )
-
-    description = f"{lesson['title']}\n\n{lesson['summary']}\n\n{lesson['caption']}"
-    youtube_url = upload_to_youtube(
-        video_path=video_file,
-        title=lesson["title"],
-        description=description,
-    )
-
-    fb_result = post_to_facebook_page(
-        message=lesson["caption"],
-        youtube_url=youtube_url,
-    )
-
-    print("[PIPELINE] Completed successfully.")
-    print(f"[SUMMARY] YouTube URL: {youtube_url} | Facebook Post ID: {fb_result.get('id', 'N/A')}")
-    if STATE_FILE.exists():
-    _state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-    _langs = _state.get("languages", [])
-    if _langs:
-        _next_idx = (int(_state.get("current_index", 0)) + 1) % len(_langs)
-        _next_grade = (int(_state.get("current_grade", 1)) % 12) + 1 if _next_idx == 0 else int(_state.get("current_grade", 1))
-        _state["current_index"] = _next_idx
-        _state["current_grade"] = _next_grade
-        STATE_FILE.write_text(json.dumps(_state, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
-    
-        
-              
-
-
-
-
+    if not (FB_PAGE_ID and FB_PAGE_
