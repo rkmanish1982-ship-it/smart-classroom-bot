@@ -238,15 +238,16 @@ def main() -> None:
 
     print("[PIPELINE] Completed successfully.")
     print(f"[SUMMARY] YouTube URL: {youtube_url} | Facebook Post ID: {fb_result.get('id', 'N/A')}")
-    if STATE_FILE.exists():
-    _state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-    _langs = _state.get("languages", [])
-    if _langs:
-        _next_idx = (int(_state.get("current_index", 0)) + 1) % len(_langs)
-        _next_grade = (int(_state.get("current_grade", 1)) % 12) + 1 if _next_idx == 0 else int(_state.get("current_grade", 1))
-        _state["current_index"] = _next_idx
-        _state["current_grade"] = _next_grade
-        STATE_FILE.write_text(json.dumps(_state, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            if STATE_FILE.exists():
+            _state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+            _langs = _state.get("languages", [])
+            if _langs:
+                _next_idx = (int(_state.get("current_index", 0)) + 1) % len(_langs)
+                _next_grade = (int(_state.get("current_grade", 1)) % 12) + 1 if _next_idx == 0 else int(_state.get("current_grade", 1))
+                _state["current_index"] = _next_idx
+                _state["current_grade"] = _next_grade
+                STATE_FILE.write_text(json.dumps(_state, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
 
 
 
