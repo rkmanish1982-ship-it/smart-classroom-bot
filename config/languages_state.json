@@ -1,0 +1,18 @@
+{
+  "current_index": 0,
+  "current_grade": 1,
+  "languages": [
+    { "name": "Hindi", "native": "हिन्दी", "code": "hi" },
+    { "name": "Bengali", "native": "বাংলা", "code": "bn" },
+    { "name": "Marathi", "native": "मराठी", "code": "mr" },
+    { "name": "Telugu", "native": "తెలుగు", "code": "te" },
+    { "name": "Tamil", "native": "தமிழ்", "code": "ta" },
+    { "name": "Gujarati", "native": "ગુજરાતી", "code": "gu" },
+    { "name": "Urdu", "native": "اردو", "code": "ur" },
+    { "name": "Kannada", "native": "ಕನ್ನಡ", "code": "kn" },
+    { "name": "Odia", "native": "ଓଡ଼ିଆ", "code": "or" },
+    { "name": "Malayalam", "native": "മലയാളം", "code": "ml" },
+    { "name": "Punjabi", "native": "ਪੰਜਾਬੀ", "code": "pa" },
+    { "name": "Assamese", "native": "অসমীয়া", "code": "as" }
+  ]
+}
