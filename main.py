@@ -176,7 +176,6 @@ def generate_lesson_content(grade: str, language: str) -> dict:
 
 # ---------------- STEP 2A: GENERATE FREE VOICEOVER AUDIO ----------------
 def _edge_voice_for_lang(lang_code: str) -> str:
-    # Male Indian voices to match teacher photo
     voices = {
         "hi": "hi-IN-MadhurNeural",
         "bn": "bn-IN-BashkarNeural",
@@ -247,7 +246,7 @@ def _get_audio_duration_sec(audio_path: str, fallback_sec: int = 45) -> float:
     return float(fallback_sec)
 
 
-# ---------------- STEP 2B: RENDER FREE SMART CLASSROOM VIDEO ----------------
+# ---------------- STEP 2B: RENDER REALISTIC SMART CLASSROOM VIDEO ----------------
 def _ascii_board_text(text: str) -> str:
     cleaned = text.encode("ascii", "ignore").decode("ascii")
     cleaned = re.sub(r"[^A-Za-z0-9 .,!?()-]+", " ", cleaned)
@@ -283,14 +282,15 @@ def render_free_classroom_video(
     audio_dur = _get_audio_duration_sec(audio_path, fallback_sec=max(35, VIDEO_DURATION_SEC))
     total_dur = round(audio_dur + 1.0, 2)
     fps = 25
+    total_frames = max(int(total_dur * fps), 25)
 
     lang_ascii = _ascii_board_text(language) or lang_code.upper()
     grade_ascii = _ascii_board_text(grade) or "Grade"
     title_ascii = _ascii_board_text(title) or "Smart Classroom Lesson"
 
-    safe_header = _escape_ffmpeg_text(f"ALAKH PATHSHALA | {grade_ascii} | {lang_ascii}")
-    wrapped_title = textwrap.wrap(title_ascii, width=30)[:2]
-    safe_title_1 = _escape_ffmpeg_text(wrapped_title[0] if len(wrapped_title) > 0 else title_ascii[:30])
+    safe_header = _escape_ffmpeg_text(f"ALAKH PATHSHALA  |  {grade_ascii}  |  {lang_ascii}")
+    wrapped_title = textwrap.wrap(title_ascii, width=26)[:2]
+    safe_title_1 = _escape_ffmpeg_text(wrapped_title[0] if len(wrapped_title) > 0 else title_ascii[:26])
     safe_title_2 = _escape_ffmpeg_text(wrapped_title[1] if len(wrapped_title) > 1 else "")
 
     pt0 = _ascii_board_text(board_points[0]) if len(board_points) > 0 else ""
@@ -300,27 +300,38 @@ def render_free_classroom_video(
     p1 = _escape_ffmpeg_text(f"1. {pt0}" if pt0 else "1. Key Concept")
     p2 = _escape_ffmpeg_text(f"2. {pt1}" if pt1 else "2. Example")
     p3 = _escape_ffmpeg_text(f"3. {pt2}" if pt2 else "3. Recap")
-    safe_footer = _escape_ffmpeg_text("Daily Smart Classroom Lesson - Learn Step by Step")
+    safe_footer = _escape_ffmpeg_text("SMART CLASSROOM SESSION  -  TEACHER EXPLAINING STEP BY STEP")
 
+    t1 = round(total_dur * 0.15, 2)
+    t2 = round(total_dur * 0.40, 2)
+    t3 = round(total_dur * 0.65, 2)
+
+    # Full classroom stage with subtle animated zoom/pan on teacher portrait and timed board reveal
     filter_complex = (
-        f"color=c=0x0B132B:s=1280x720:r={fps},setsar=1,format=rgba[bg];"
-        f"[0:v]scale=520:520:force_original_aspect_ratio=increase,crop=520:520,setsar=1,format=rgba[teacher];"
-        f"[bg][teacher]overlay=36:86:shortest=1[stage0];"
-        f"[stage0]drawbox=x=0:y=0:w=1280:h=56:color=0x1D2D50@1.0:t=fill,"
-        f"drawtext=text='{safe_header}':fontcolor=0xF8FAFC:fontsize=22:x=24:y=16,"
-        f"drawbox=x=34:y=84:w=524:h=524:color=0x38BDF8@0.95:t=3,"
-        f"drawbox=x=588:y=84:w=656:h=524:color=0x132A13@0.96:t=fill,"
-        f"drawbox=x=588:y=84:w=656:h=524:color=0x84CC16@0.8:t=3,"
-        f"drawtext=text='CLASSROOM BOARD':fontcolor=0xBEF264:fontsize=22:x=616:y=108,"
-        f"drawtext=text='{safe_title_1}':fontcolor=white:fontsize=28:x=616:y=154,"
-        f"drawtext=text='{safe_title_2}':fontcolor=white:fontsize=28:x=616:y=190,"
-        f"drawbox=x=616:y=234:w=600:h=2:color=0x84CC16@0.55:t=fill,"
-        f"drawtext=text='{p1}':fontcolor=0xECFCCB:fontsize=22:x=616:y=260,"
-        f"drawtext=text='{p2}':fontcolor=0xECFCCB:fontsize=22:x=616:y=335,"
-        f"drawtext=text='{p3}':fontcolor=0xECFCCB:fontsize=22:x=616:y=410,"
-        f"drawbox=x=0:y=656:w=1280:h=64:color=0x111827@1.0:t=fill,"
-        f"drawtext=text='{safe_footer}':fontcolor=0x93C5FD:fontsize=20:x=24:y=678,"
-        f"scale=1280:720:flags=lanczos,setsar=1,format=yuv420p[outv]"
+        f"color=c=0x0F172A:s=1280x720:r={fps},setsar=1,format=rgba[wall];"
+        f"[wall]drawbox=x=0:y=560:w=1280:h=160:color=0x1E293B@1.0:t=fill,"
+        f"drawbox=x=0:y=556:w=1280:h=6:color=0x334155@1.0:t=fill,"
+        f"drawbox=x=0:y=0:w=1280:h=56:color=0x090D16@0.95:t=fill,"
+        f"drawbox=x=24:y=12:w=14:h=32:color=0xEF4444@1.0:t=fill,"
+        f"drawtext=text='{safe_header}':fontcolor=0xF8FAFC:fontsize=21:x=50:y=17[bg];"
+        f"[0:v]scale=1200:1200:force_original_aspect_ratio=increase,crop=1200:1200,"
+        f"zoompan=z='1.0+0.08*on/{total_frames}':x='iw/2-(iw/zoom/2)+18*sin(on/35)':y='ih/2-(ih/zoom/2)':"
+        f"d={total_frames}:s=560x620:fps={fps},eq=contrast=1.06:brightness=0.03:saturation=1.08,setsar=1,format=rgba[teacher];"
+        f"[bg][teacher]overlay=32:74:shortest=1[stage1];"
+        f"[stage1]drawbox=x=28:y=70:w=568:h=628:color=0x38BDF8@0.65:t=2,"
+        f"drawbox=x=624:y=78:w=624:h=516:color=0x0B2B1B@0.97:t=fill,"
+        f"drawbox=x=624:y=78:w=624:h=516:color=0xCBD5E1@0.85:t=6,"
+        f"drawbox=x=624:y=586:w=624:h=12:color=0x475569@1.0:t=fill,"
+        f"drawtext=text='SMART BOARD':fontcolor=0x86EFAC:fontsize=22:x=654:y=104,"
+        f"drawtext=text='{safe_title_1}':fontcolor=white:fontsize=30:x=654:y=148,"
+        f"drawtext=text='{safe_title_2}':fontcolor=white:fontsize=30:x=654:y=188,"
+        f"drawbox=x=654:y=236:w=564:h=3:color=0x4ADE80@0.65:t=fill,"
+        f"drawtext=text='{p1}':fontcolor=0xDCFCE7:fontsize=23:x=654:y=268:enable='gte(t,{t1})',"
+        f"drawtext=text='{p2}':fontcolor=0xDCFCE7:fontsize=23:x=654:y=350:enable='gte(t,{t2})',"
+        f"drawtext=text='{p3}':fontcolor=0xDCFCE7:fontsize=23:x=654:y=432:enable='gte(t,{t3})',"
+        f"drawbox=x=624:y=616:w=624:h=78:color=0x0F172A@0.92:t=fill,"
+        f"drawtext=text='{safe_footer}':fontcolor=0x93C5FD:fontsize=19:x=648:y=646,"
+        f"vignette=PI/6,scale=1280:720:flags=lanczos,setsar=1,format=yuv420p[outv]"
     )
 
     script_file_path.write_text(filter_complex, encoding="utf-8")
@@ -336,7 +347,7 @@ def render_free_classroom_video(
         "-map", "1:a:0",
         "-c:v", "libx264",
         "-preset", "fast",
-        "-crf", "23",
+        "-crf", "22",
         "-pix_fmt", "yuv420p",
         "-c:a", "aac",
         "-b:a", "128k",
