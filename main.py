@@ -247,9 +247,18 @@ def _get_audio_duration_sec(audio_path: str, fallback_sec: int = 45) -> float:
 
 
 # ---------------- STEP 2B: RENDER FREE SMART CLASSROOM VIDEO ----------------
+def _ascii_board_text(text: str) -> str:
+    # Keep FFmpeg drawtext 100% immune to non-ASCII script/punctuation parser errors
+    cleaned = text.encode("ascii", "ignore").decode("ascii")
+    cleaned = re.sub(r"[^A-Za-z0-9 .,!?()-]+", " ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned
+
+
 def _escape_ffmpeg_text(text: str) -> str:
-    cleaned = text.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
-    cleaned = cleaned.replace("%", "\\%").replace("\r", " ").replace("\n", " ")
+    cleaned = _ascii_board_text(text)
+    cleaned = cleaned.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+    cleaned = cleaned.replace("%", "\\%").replace(",", "\\,").replace(";", "\\;")
     return cleaned
 
 
@@ -268,21 +277,30 @@ def render_free_classroom_video(
         raise FileNotFoundError(f"Photo file not found: {photo_path}")
 
     audio_path = f"{output_path}.voice.mp3"
+    script_file_path = Path(f"{output_path}.filter.ffscript")
     _generate_free_tts_audio(speech_script=speech_script, lang_code=lang_code, audio_out_path=audio_path)
 
     audio_dur = _get_audio_duration_sec(audio_path, fallback_sec=max(35, VIDEO_DURATION_SEC))
     total_dur = round(audio_dur + 1.0, 2)
     fps = 25
 
-    safe_header = _escape_ffmpeg_text(f"ALAKH PATHSHALA  |  {grade}  |  {language}")
-    wrapped_title = textwrap.wrap(title, width=30)[:2]
-    safe_title_1 = _escape_ffmpeg_text(wrapped_title[0] if len(wrapped_title) > 0 else title[:30])
+    lang_ascii = _ascii_board_text(language) or lang_code.upper()
+    grade_ascii = _ascii_board_text(grade) or "Grade"
+    title_ascii = _ascii_board_text(title) or "Smart Classroom Lesson"
+
+    safe_header = _escape_ffmpeg_text(f"ALAKH PATHSHALA | {grade_ascii} | {lang_ascii}")
+    wrapped_title = textwrap.wrap(title_ascii, width=30)[:2]
+    safe_title_1 = _escape_ffmpeg_text(wrapped_title[0] if len(wrapped_title) > 0 else title_ascii[:30])
     safe_title_2 = _escape_ffmpeg_text(wrapped_title[1] if len(wrapped_title) > 1 else "")
 
-    p1 = _escape_ffmpeg_text(f"1. {board_points[0]}" if len(board_points) > 0 else "")
-    p2 = _escape_ffmpeg_text(f"2. {board_points[1]}" if len(board_points) > 1 else "")
-    p3 = _escape_ffmpeg_text(f"3. {board_points[2]}" if len(board_points) > 2 else "")
-    safe_footer = _escape_ffmpeg_text("Daily Smart Classroom Lesson  -  Learn Step by Step")
+    pt0 = _ascii_board_text(board_points[0]) if len(board_points) > 0 else ""
+    pt1 = _ascii_board_text(board_points[1]) if len(board_points) > 1 else ""
+    pt2 = _ascii_board_text(board_points[2]) if len(board_points) > 2 else ""
+
+    p1 = _escape_ffmpeg_text(f"1. {pt0}" if pt0 else "1. Key Concept")
+    p2 = _escape_ffmpeg_text(f"2. {pt1}" if pt1 else "2. Example")
+    p3 = _escape_ffmpeg_text(f"3. {pt2}" if pt2 else "3. Recap")
+    safe_footer = _escape_ffmpeg_text("Daily Smart Classroom Lesson - Learn Step by Step")
 
     filter_complex = (
         f"color=c=0x0B132B:s=1280x720:r={fps},setsar=1,format=rgba[bg];"
@@ -305,13 +323,15 @@ def render_free_classroom_video(
         f"scale=1280:720:flags=lanczos,setsar=1,format=yuv420p[outv]"
     )
 
+    script_file_path.write_text(filter_complex, encoding="utf-8")
+
     cmd = [
         "ffmpeg",
         "-y",
         "-loop", "1",
         "-i", str(photo_file),
         "-i", audio_path,
-        "-filter_complex", filter_complex,
+        "-filter_complex_script", str(script_file_path),
         "-map", "[outv]",
         "-map", "1:a:0",
         "-c:v", "libx264",
@@ -331,6 +351,7 @@ def render_free_classroom_video(
 
     try:
         Path(audio_path).unlink(missing_ok=True)
+        script_file_path.unlink(missing_ok=True)
     except Exception:
         pass
 
