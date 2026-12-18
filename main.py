@@ -244,11 +244,11 @@ def render_free_classroom_video(
     safe_footer = _escape_ffmpeg_text("Daily Smart Classroom Lesson  •  Learn Step by Step")
 
     filter_complex = (
-        f"color=c=0x0B132B:s=1280x720:r={fps}[bg];"
+        f"color=c=0x0B132B:s=1280x720:r={fps},setsar=1[bg];"
         f"[bg]drawbox=x=0:y=0:w=1280:h=56:color=0x1D2D50@1.0:t=fill,"
         f"drawtext=text='{safe_header}':fontcolor=0xF8FAFC:fontsize=22:x=24:y=16,"
-        f"[0:v]scale=520:520:force_original_aspect_ratio=decrease,pad=520:520:(ow-iw)/2:(oh-ih)/2:color=0x1C2541,format=rgba[teacher];"
-        f"[bg][teacher]overlay=36:86[stage1];"
+        f"[0:v]scale=520:520:force_original_aspect_ratio=increase,crop=520:520,setsar=1,format=rgba[teacher];"
+        f"[bg][teacher]overlay=36:86:shortest=1[stage1];"
         f"[stage1]drawbox=x=34:y=84:w=524:h=524:color=0x38BDF8@0.95:t=3,"
         f"drawbox=x=588:y=84:w=656:h=524:color=0x132A13@0.96:t=fill,"
         f"drawbox=x=588:y=84:w=656:h=524:color=0x84CC16@0.8:t=3,"
@@ -260,7 +260,7 @@ def render_free_classroom_video(
         f"drawtext=text='{p2}':fontcolor=0xECFCCB:fontsize=22:x=616:y=335,"
         f"drawtext=text='{p3}':fontcolor=0xECFCCB:fontsize=22:x=616:y=410,"
         f"drawbox=x=0:y=656:w=1280:h=64:color=0x111827@1.0:t=fill,"
-        f"drawtext=text='{safe_footer}':fontcolor=0x93C5FD:fontsize=20:x=24:y=678,format=yuv420p[outv]"
+        f"drawtext=text='{safe_footer}':fontcolor=0x93C5FD:fontsize=20:x=24:y=678,setsar=1,format=yuv420p[outv]"
     )
 
     cmd = [
