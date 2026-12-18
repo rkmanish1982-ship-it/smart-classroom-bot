@@ -69,7 +69,7 @@ def generate_lesson_content(grade: str, language: str) -> dict:
     approx_sec_max = max(45, VIDEO_DURATION_SEC + 5)
 
     prompt = (
-        f"You are a warm, encouraging smart classroom teacher teaching {grade} students in {language}. "
+        f"You are a warm, encouraging male smart classroom teacher teaching {grade} students in {language}. "
         f"Create a clear, natural spoken classroom lesson script (about {approx_words} words, "
         f"taking around {approx_sec_min}-{approx_sec_max} seconds to speak aloud at a comfortable classroom pace) "
         f"with a friendly greeting, simple step-by-step explanation, a real-life example, and a quick recap. "
@@ -176,21 +176,22 @@ def generate_lesson_content(grade: str, language: str) -> dict:
 
 # ---------------- STEP 2A: GENERATE FREE VOICEOVER AUDIO ----------------
 def _edge_voice_for_lang(lang_code: str) -> str:
+    # Male Indian voices to match teacher photo
     voices = {
-        "hi": "hi-IN-SwaraNeural",
-        "bn": "bn-IN-TanishaaNeural",
-        "mr": "mr-IN-AarohiNeural",
-        "te": "te-IN-ShrutiNeural",
-        "ta": "ta-IN-PallaviNeural",
-        "gu": "gu-IN-DhwaniNeural",
-        "kn": "kn-IN-SapnaNeural",
-        "ml": "ml-IN-SobhanaNeural",
-        "pa": "pa-IN-GurpreetNeural",
+        "hi": "hi-IN-MadhurNeural",
+        "bn": "bn-IN-BashkarNeural",
+        "mr": "mr-IN-ManoharNeural",
+        "te": "te-IN-MohanNeural",
+        "ta": "ta-IN-ValluvarNeural",
+        "gu": "gu-IN-NiranjanNeural",
+        "kn": "kn-IN-GaganNeural",
+        "ml": "ml-IN-MidhunNeural",
+        "pa": "pa-IN-OjasNeural",
         "or": "or-IN-SubhasiniNeural",
         "as": "as-IN-YashicaNeural",
-        "en": "en-IN-NeerjaNeural",
+        "en": "en-IN-PrabhatNeural",
     }
-    return voices.get(lang_code.split("-")[0], "hi-IN-SwaraNeural")
+    return voices.get(lang_code.split("-")[0], "hi-IN-MadhurNeural")
 
 
 def _generate_free_tts_audio(speech_script: str, lang_code: str, audio_out_path: str) -> str:
@@ -248,7 +249,6 @@ def _get_audio_duration_sec(audio_path: str, fallback_sec: int = 45) -> float:
 
 # ---------------- STEP 2B: RENDER FREE SMART CLASSROOM VIDEO ----------------
 def _ascii_board_text(text: str) -> str:
-    # Keep FFmpeg drawtext 100% immune to non-ASCII script/punctuation parser errors
     cleaned = text.encode("ascii", "ignore").decode("ascii")
     cleaned = re.sub(r"[^A-Za-z0-9 .,!?()-]+", " ", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
