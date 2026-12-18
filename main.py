@@ -390,7 +390,8 @@ def upload_to_youtube(video_path: str, title: str, description: str) -> str:
 # ---------------- STEP 4: POST TO FACEBOOK PAGE ----------------
 def post_to_facebook_page(message: str, youtube_url: str = "") -> dict:
     if not (FB_PAGE_ID and FB_PAGE_TOKEN):
-        raise RuntimeError("Missing FB_PAGE_ID or FB_PAGE_TOKEN environment variable.")
+        print("[FACEBOOK] Skipped (missing FB_PAGE_ID or FB_PAGE_TOKEN).", flush=True)
+        return {"skipped": True}
 
     full_message = message if not youtube_url else f"{message}\n\nWatch on YouTube: {youtube_url}"
     endpoint = f"https://graph.facebook.com/v22.0/{FB_PAGE_ID}/feed"
@@ -410,7 +411,8 @@ def post_to_facebook_page(message: str, youtube_url: str = "") -> dict:
             result = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         error_body = e.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"Facebook API HTTP {e.code}: {error_body}")
+        print(f"[FACEBOOK] Failed HTTP {e.code} (token may be expired): {error_body}", flush=True)
+        return {"error": error_body, "status": e.code}
 
     print(f"[FACEBOOK] Posted to page {FB_PAGE_ID}. Response: {result}", flush=True)
     return result
@@ -451,7 +453,8 @@ def send_to_whatsapp(title: str, caption: str, youtube_url: str = "") -> list:
         }
         resp = requests.post(url, headers=headers, json=payload, timeout=30)
         if resp.status_code not in (200, 201):
-            raise RuntimeError(f"WhatsApp API error for {phone} ({resp.status_code}): {resp.text}")
+            print(f"[WHATSAPP] Failed for {phone} ({resp.status_code}): {resp.text}", flush=True)
+            continue
         data = resp.json()
         print(f"[WHATSAPP] Sent to {phone}. Response: {data}", flush=True)
         results.append(data)
