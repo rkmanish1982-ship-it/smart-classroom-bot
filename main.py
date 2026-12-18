@@ -1,6 +1,7 @@
 import os
 import re
 import json
+import time
 import textwrap
 import subprocess
 import urllib.request
@@ -82,10 +83,50 @@ def generate_lesson_content(grade: str, language: str) -> dict:
         f'"caption": "engaging social media post caption with 3-5 relevant hashtags"}}'
     )
 
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=prompt,
-    )
+    models_to_try = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]
+    response = None
+    last_err = None
+
+    for model_name in models_to_try:
+        for attempt in range(1, 4):
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                )
+                print(f"[CONTENT] Model succeeded: {model_name} (attempt {attempt})", flush=True)
+                break
+            except Exception as exc:
+                last_err = exc
+                msg = str(exc)
+                retryable = any(k in msg for k in ("503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED", "500"))
+                print(f"[CONTENT] {model_name} attempt {attempt} failed: {msg[:180]}", flush=True)
+                if retryable and attempt < 3:
+                    time.sleep(4 * attempt)
+                else:
+                    break
+        if response is not None:
+            break
+
+    if response is None:
+        print(f"[CONTENT] All Gemini attempts failed ({last_err}). Using safe fallback lesson.", flush=True)
+        fallback_title = f"Smart Classroom - {grade} Daily Lesson"
+        fallback_speech = (
+            f"नमस्ते बच्चों, आज हम {grade} के लिए {language} में एक आसान पाठ सीखेंगे। "
+            f"हर दिन थोड़ा-थोड़ा अभ्यास करने से पढ़ाई मज़ेदार और पक्की हो जाती है। "
+            f"आइए आज के मुख्य बिंदुओं को दोहराते हैं और घर पर भी उनका अभ्यास करते हैं।"
+        )
+        return {
+            "title": fallback_title,
+            "speech_script": fallback_speech,
+            "board_points": [
+                f"Class: {grade}",
+                f"Language: {language}",
+                "Daily Practice & Recap",
+            ],
+            "summary": f"Daily smart classroom lesson for {grade} in {language} by Alakh Pathshala.",
+            "caption": f"{fallback_title}\n\n#AlakhPathshala #SmartClassroom #Education",
+        }
 
     raw_text = (response.text or "").strip()
     if raw_text.startswith("```"):
@@ -241,15 +282,15 @@ def render_free_classroom_video(
     p1 = _escape_ffmpeg_text(f"1. {board_points[0]}" if len(board_points) > 0 else "")
     p2 = _escape_ffmpeg_text(f"2. {board_points[1]}" if len(board_points) > 1 else "")
     p3 = _escape_ffmpeg_text(f"3. {board_points[2]}" if len(board_points) > 2 else "")
-    safe_footer = _escape_ffmpeg_text("Daily Smart Classroom Lesson  •  Learn Step by Step")
+    safe_footer = _escape_ffmpeg_text("Daily Smart Classroom Lesson  -  Learn Step by Step")
 
     filter_complex = (
-        f"color=c=0x0B132B:s=1280x720:r={fps},setsar=1[bg];"
-        f"[bg]drawbox=x=0:y=0:w=1280:h=56:color=0x1D2D50@1.0:t=fill,"
-        f"drawtext=text='{safe_header}':fontcolor=0xF8FAFC:fontsize=22:x=24:y=16,"
+        f"color=c=0x0B132B:s=1280x720:r={fps},setsar=1,format=rgba[bg];"
         f"[0:v]scale=520:520:force_original_aspect_ratio=increase,crop=520:520,setsar=1,format=rgba[teacher];"
-        f"[bg][teacher]overlay=36:86:shortest=1[stage1];"
-        f"[stage1]drawbox=x=34:y=84:w=524:h=524:color=0x38BDF8@0.95:t=3,"
+        f"[bg][teacher]overlay=36:86:shortest=1[stage0];"
+        f"[stage0]drawbox=x=0:y=0:w=1280:h=56:color=0x1D2D50@1.0:t=fill,"
+        f"drawtext=text='{safe_header}':fontcolor=0xF8FAFC:fontsize=22:x=24:y=16,"
+        f"drawbox=x=34:y=84:w=524:h=524:color=0x38BDF8@0.95:t=3,"
         f"drawbox=x=588:y=84:w=656:h=524:color=0x132A13@0.96:t=fill,"
         f"drawbox=x=588:y=84:w=656:h=524:color=0x84CC16@0.8:t=3,"
         f"drawtext=text='CLASSROOM BOARD':fontcolor=0xBEF264:fontsize=22:x=616:y=108,"
@@ -260,7 +301,8 @@ def render_free_classroom_video(
         f"drawtext=text='{p2}':fontcolor=0xECFCCB:fontsize=22:x=616:y=335,"
         f"drawtext=text='{p3}':fontcolor=0xECFCCB:fontsize=22:x=616:y=410,"
         f"drawbox=x=0:y=656:w=1280:h=64:color=0x111827@1.0:t=fill,"
-        f"drawtext=text='{safe_footer}':fontcolor=0x93C5FD:fontsize=20:x=24:y=678,setsar=1,format=yuv420p[outv]"
+        f"drawtext=text='{safe_footer}':fontcolor=0x93C5FD:fontsize=20:x=24:y=678,"
+        f"scale=1280:720:flags=lanczos,setsar=1,format=yuv420p[outv]"
     )
 
     cmd = [
