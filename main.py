@@ -1,11 +1,14 @@
 import os
+import re
 import json
+import textwrap
 import subprocess
 import urllib.request
 import urllib.parse
 import urllib.error
 from pathlib import Path
 
+import requests
 from google import genai
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
@@ -17,15 +20,20 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 FB_PAGE_ID = os.environ.get("FB_PAGE_ID", "").strip()
 FB_PAGE_TOKEN = os.environ.get("FB_PAGE_TOKEN", "").strip()
 
+WHATSAPP_TOKEN = os.environ.get("WHATSAPP_TOKEN", "").strip()
+WHATSAPP_PHONE_NUMBER_ID = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "").strip()
+WHATSAPP_TO = os.environ.get("WHATSAPP_TO", "").strip()
+
 YT_CLIENT_ID = os.environ.get("YT_CLIENT_ID", "").strip()
 YT_CLIENT_SECRET = os.environ.get("YT_CLIENT_SECRET", "").strip()
 YT_REFRESH_TOKEN = os.environ.get("YT_REFRESH_TOKEN", "").strip()
 
 PHOTO_PATH = os.environ.get("PHOTO_PATH", "photo.jpg").strip()
 VIDEO_OUTPUT_PATH = os.environ.get("VIDEO_OUTPUT_PATH", "classroom_video.mp4").strip()
-TARGET_GRADE = os.environ.get("TARGET_GRADE", "Grade 6").strip()
+TARGET_GRADE = os.environ.get("TARGET_GRADE", "Grade 1").strip()
 TARGET_LANGUAGE = os.environ.get("TARGET_LANGUAGE", "Hindi").strip()
-VIDEO_DURATION_SEC = int(os.environ.get("VIDEO_DURATION_SEC", "15"))
+LANG_CODE = "hi"
+VIDEO_DURATION_SEC = int(os.environ.get("VIDEO_DURATION_SEC", "50"))
 
 STATE_FILE = Path("config/languages_state.json")
 
@@ -33,10 +41,11 @@ if STATE_FILE.exists():
     _state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
     _langs = _state.get("languages", [])
     _idx = int(_state.get("current_index", 0)) % max(len(_langs), 1)
-    _lang_obj = _langs[_idx] if _langs else {"name": TARGET_LANGUAGE, "native": TARGET_LANGUAGE}
+    _lang_obj = _langs[_idx] if _langs else {"name": TARGET_LANGUAGE, "native": TARGET_LANGUAGE, "code": "hi"}
 
     _lang_name = str(_lang_obj.get("name", TARGET_LANGUAGE)).strip()
     _lang_native = str(_lang_obj.get("native", "")).strip()
+    LANG_CODE = str(_lang_obj.get("code", "hi")).strip().lower() or "hi"
     TARGET_LANGUAGE = f"{_lang_name} ({_lang_native})".strip() if _lang_native else _lang_name
 
     _raw_grade = _state.get("current_grade", TARGET_GRADE)
@@ -54,12 +63,23 @@ def generate_lesson_content(grade: str, language: str) -> dict:
 
     client = genai.Client(api_key=GEMINI_API_KEY)
 
+    approx_words = max(95, min(145, int(VIDEO_DURATION_SEC * 2.2)))
+    approx_sec_min = max(35, min(45, VIDEO_DURATION_SEC - 10))
+    approx_sec_max = max(45, VIDEO_DURATION_SEC + 5)
+
     prompt = (
-        f"Create a short, engaging daily smart classroom lesson for {grade} students "
-        f"in {language} language. Return ONLY valid JSON with these exact keys:\n"
-        f'{{"title": "short catchy title (max 80 chars)", '
-        f'"summary": "clear 3-4 line educational explanation", '
-        f'"caption": "social media post caption with 3-5 relevant hashtags"}}'
+        f"You are a warm, encouraging smart classroom teacher teaching {grade} students in {language}. "
+        f"Create a clear, natural spoken classroom lesson script (about {approx_words} words, "
+        f"taking around {approx_sec_min}-{approx_sec_max} seconds to speak aloud at a comfortable classroom pace) "
+        f"with a friendly greeting, simple step-by-step explanation, a real-life example, and a quick recap. "
+        f"Also provide 3 short classroom board points (each max 7 words) in clean English/transliteration-safe text "
+        f"for the classroom board display. "
+        f"Return ONLY valid JSON with these exact keys:\n"
+        f'{{"title": "short catchy classroom lesson title (max 75 chars)", '
+        f'"speech_script": "natural spoken teacher explanation in {language} (no emojis, no hashtags)", '
+        f'"board_points": ["point 1", "point 2", "point 3"], '
+        f'"summary": "clear 3-4 line summary for video description", '
+        f'"caption": "engaging social media post caption with 3-5 relevant hashtags"}}'
     )
 
     response = client.models.generate_content(
@@ -76,73 +96,204 @@ def generate_lesson_content(grade: str, language: str) -> dict:
     try:
         data = json.loads(raw_text)
     except json.JSONDecodeError:
-        data = {
-            "title": f"ALAKH Pathshala - {grade} Smart Lesson",
-            "summary": raw_text[:400] if raw_text else "Daily smart classroom lesson.",
-            "caption": f"Daily Smart Classroom Lesson for {grade} | ALAKH Pathshala #AlakhPathshala #SmartClassroom #Education",
-        }
+        data = {}
 
-    title = str(data.get("title") or f"ALAKH Pathshala - {grade}").strip()[:95]
-    summary = str(data.get("summary") or "Daily classroom lesson.").strip()
-    caption = str(data.get("caption") or f"{title}\n\n{summary}").strip()
+    title = str(data.get("title") or f"Smart Classroom - {grade} Lesson").strip()[:85]
+    speech_script = str(
+        data.get("speech_script")
+        or data.get("summary")
+        or f"नमस्ते बच्चों, आज हम {grade} का एक बहुत ही अच्छा पाठ सीखेंगे। आइए इसे आसान उदाहरण के साथ समझते हैं।"
+    ).strip()
+    speech_script = re.sub(r"[#*_`]+", " ", speech_script)
+    speech_script = re.sub(r"\s+", " ", speech_script).strip()[:1400]
+
+    raw_points = data.get("board_points")
+    if not isinstance(raw_points, list) or not raw_points:
+        raw_points = [
+            f"Topic: {title[:34]}",
+            f"Class: {grade} | {language}",
+            "Key Concept & Daily Practice",
+        ]
+    board_points = [re.sub(r"\s+", " ", str(p)).strip()[:46] for p in raw_points[:3] if str(p).strip()]
+    while len(board_points) < 3:
+        board_points.append("Smart Classroom Lesson")
+
+    summary = str(data.get("summary") or speech_script[:280]).strip()
+    caption = str(data.get("caption") or f"{title}\n\n{summary}\n\n#AlakhPathshala #SmartClassroom #Education").strip()
 
     print(f"[CONTENT] Generated title: {title}")
+    print(f"[CONTENT] Board points: {board_points}")
+    print(f"[CONTENT] Speech script length: {len(speech_script)} chars")
     return {
         "title": title,
+        "speech_script": speech_script,
+        "board_points": board_points,
         "summary": summary,
         "caption": caption,
     }
 
 
-# ---------------- STEP 2: RENDER VIDEO USING PHOTO ----------------
-def escape_ffmpeg_text(text: str) -> str:
+# ---------------- STEP 2A: GENERATE FREE VOICEOVER AUDIO ----------------
+def _edge_voice_for_lang(lang_code: str) -> str:
+    voices = {
+        "hi": "hi-IN-SwaraNeural",
+        "bn": "bn-IN-TanishaaNeural",
+        "mr": "mr-IN-AarohiNeural",
+        "te": "te-IN-ShrutiNeural",
+        "ta": "ta-IN-PallaviNeural",
+        "gu": "gu-IN-DhwaniNeural",
+        "kn": "kn-IN-SapnaNeural",
+        "ml": "ml-IN-SobhanaNeural",
+        "pa": "pa-IN-GurpreetNeural",
+        "or": "or-IN-SubhasiniNeural",
+        "as": "as-IN-YashicaNeural",
+        "en": "en-IN-NeerjaNeural",
+    }
+    return voices.get(lang_code.split("-")[0], "hi-IN-SwaraNeural")
+
+
+def _generate_free_tts_audio(speech_script: str, lang_code: str, audio_out_path: str) -> str:
+    base_lang = lang_code.split("-")[0] or "hi"
+
+    # Try edge-tts first
+    try:
+        import asyncio
+        import edge_tts
+
+        voice = _edge_voice_for_lang(base_lang)
+
+        async def _run_edge():
+            communicate = edge_tts.Communicate(text=speech_script, voice=voice)
+            await communicate.save(audio_out_path)
+
+        asyncio.run(_run_edge())
+        if Path(audio_out_path).exists() and Path(audio_out_path).stat().st_size > 500:
+            print(f"[AUDIO] Generated voiceover via edge-tts ({voice}) -> {audio_out_path}")
+            return audio_out_path
+    except Exception as exc:
+        print(f"[AUDIO] edge-tts fallback triggered: {exc}")
+
+    # Fallback to gTTS
+    try:
+        from gtts import gTTS
+
+        tts = gTTS(text=speech_script, lang=base_lang, slow=False)
+        tts.save(audio_out_path)
+        if Path(audio_out_path).exists() and Path(audio_out_path).stat().st_size > 500:
+            print(f"[AUDIO] Generated voiceover via gTTS ({base_lang}) -> {audio_out_path}")
+            return audio_out_path
+    except Exception as exc:
+        raise RuntimeError(f"Free TTS generation failed for language '{base_lang}': {exc}")
+
+    raise RuntimeError("Generated audio file is missing or empty.")
+
+
+def _get_audio_duration_sec(audio_path: str, fallback_sec: int = 45) -> float:
+    cmd = [
+        "ffprobe",
+        "-v", "error",
+        "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1",
+        audio_path,
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode == 0:
+        try:
+            dur = float(res.stdout.strip())
+            if dur > 3.0:
+                return dur
+        except ValueError:
+            pass
+    return float(fallback_sec)
+
+
+# ---------------- STEP 2B: RENDER FREE SMART CLASSROOM VIDEO ----------------
+def _escape_ffmpeg_text(text: str) -> str:
     cleaned = text.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
     cleaned = cleaned.replace("%", "\\%").replace("\r", " ").replace("\n", " ")
     return cleaned
 
 
-def render_video_with_photo(photo_path: str, title: str, summary: str, output_path: str) -> str:
+def render_free_classroom_video(
+    photo_path: str,
+    title: str,
+    speech_script: str,
+    board_points: list[str],
+    grade: str,
+    language: str,
+    lang_code: str,
+    output_path: str,
+) -> str:
     photo_file = Path(photo_path)
     if not photo_file.exists():
         raise FileNotFoundError(f"Photo file not found: {photo_path}")
 
-    safe_title = escape_ffmpeg_text(title[:70])
-    safe_line = escape_ffmpeg_text(summary[:140])
+    audio_path = f"{output_path}.voice.mp3"
+    _generate_free_tts_audio(speech_script=speech_script, lang_code=lang_code, audio_out_path=audio_path)
 
-    vf_filter = (
-        "scale=1280:720:force_original_aspect_ratio=decrease,"
-        "pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=0x101828,"
-        f"drawbox=x=0:y=540:w=1280:h=180:color=black@0.65:t=fill,"
-        f"drawtext=text='{safe_title}':fontcolor=white:fontsize=30:x=40:y=560,"
-        f"drawtext=text='{safe_line}':fontcolor=0xE2E8F0:fontsize=20:x=40:y=605:line_spacing=6"
+    audio_dur = _get_audio_duration_sec(audio_path, fallback_sec=max(35, VIDEO_DURATION_SEC))
+    total_dur = round(audio_dur + 1.0, 2)
+    fps = 25
+    total_frames = max(int(total_dur * fps), 25)
+
+    safe_header = _escape_ffmpeg_text(f"SMART CLASSROOM  |  {grade}  |  {language}")
+    wrapped_title = textwrap.wrap(title, width=30)[:2]
+    safe_title_1 = _escape_ffmpeg_text(wrapped_title[0] if len(wrapped_title) > 0 else title[:30])
+    safe_title_2 = _escape_ffmpeg_text(wrapped_title[1] if len(wrapped_title) > 1 else "")
+
+    p1 = _escape_ffmpeg_text(f"1. {board_points[0]}" if len(board_points) > 0 else "")
+    p2 = _escape_ffmpeg_text(f"2. {board_points[1]}" if len(board_points) > 1 else "")
+    p3 = _escape_ffmpeg_text(f"3. {board_points[2]}" if len(board_points) > 2 else "")
+    safe_footer = _escape_ffmpeg_text("Daily Interactive Classroom Lesson  •  Learn Step by Step")
+
+    # Gentle zoom/pan on teacher photo + smart classroom board layout + voiceover
+    filter_complex = (
+        f"color=c=0x0B132B:s=1280x720:r={fps}:d={total_dur}[bg];"
+        f"[bg]drawbox=x=0:y=0:w=1280:h=56:color=0x1D2D50@1.0:t=fill,"
+        f"drawtext=text='{safe_header}':fontcolor=0xF8FAFC:fontsize=22:x=24:y=16,"
+        f"[0:v]scale=1040:1040:force_original_aspect_ratio=increase,crop=1040:1040,"
+        f"zoompan=z='min(zoom+0.0004,1.08)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={total_frames}:s=520x520:fps={fps}[teacher];"
+        f"[bg][teacher]overlay=36:86:shortest=1[stage1];"
+        f"[stage1]drawbox=x=34:y=84:w=524:h=524:color=0x38BDF8@0.95:t=3,"
+        f"drawbox=x=588:y=84:w=656:h=524:color=0x132A13@0.96:t=fill,"
+        f"drawbox=x=588:y=84:w=656:h=524:color=0x84CC16@0.8:t=3,"
+        f"drawtext=text='CLASSROOM BOARD':fontcolor=0xBEF264:fontsize=22:x=616:y=108,"
+        f"drawtext=text='{safe_title_1}':fontcolor=white:fontsize=28:x=616:y=154,"
+        f"drawtext=text='{safe_title_2}':fontcolor=white:fontsize=28:x=616:y=190,"
+        f"drawbox=x=616:y=234:w=600:h=2:color=0x84CC16@0.55:t=fill,"
+        f"drawtext=text='{p1}':fontcolor=0xECFCCB:fontsize=22:x=616:y=260,"
+        f"drawtext=text='{p2}':fontcolor=0xECFCCB:fontsize=22:x=616:y=335,"
+        f"drawtext=text='{p3}':fontcolor=0xECFCCB:fontsize=22:x=616:y=410,"
+        f"drawbox=x=0:y=656:w=1280:h=64:color=0x111827@1.0:t=fill,"
+        f"drawtext=text='{safe_footer}':fontcolor=0x93C5FD:fontsize=20:x=24:y=678[outv]"
     )
 
     cmd = [
         "ffmpeg",
         "-y",
-        "-loop", "1",
         "-i", str(photo_file),
-        "-f", "lavfi",
-        "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
-        "-vf", vf_filter,
-        "-t", str(VIDEO_DURATION_SEC),
+        "-i", audio_path,
+        "-filter_complex", filter_complex,
+        "-map", "[outv]",
+        "-map", "1:a:0",
         "-c:v", "libx264",
         "-pix_fmt", "yuv420p",
         "-c:a", "aac",
         "-b:a", "128k",
-        "-shortest",
+        "-t", str(total_dur),
         output_path,
     ]
 
-    print(f"[VIDEO] Rendering video to {output_path}...")
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    if result.returncode != 0:
-        raise RuntimeError(f"FFmpeg video render failed: {result.stderr}")
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0 or not Path(output_path).exists():
+        raise RuntimeError(f"FFmpeg classroom video rendering failed: {res.stderr}")
 
-    if not Path(output_path).exists():
-        raise RuntimeError(f"Rendered video missing at {output_path}")
+    try:
+        Path(audio_path).unlink(missing_ok=True)
+    except Exception:
+        pass
 
-    print("[VIDEO] Video rendered successfully.")
+    print(f"[VIDEO] Rendered classroom video ({total_dur}s) at {output_path}")
     return output_path
 
 
@@ -167,7 +318,7 @@ def upload_to_youtube(video_path: str, title: str, description: str) -> str:
             "title": title,
             "description": description,
             "tags": ["ALAKH Pathshala", "Smart Classroom", TARGET_GRADE, TARGET_LANGUAGE, "Education"],
-            "categoryId": "27",  # Education
+            "categoryId": "27",
         },
         "status": {
             "privacyStatus": "public",
@@ -221,19 +372,67 @@ def post_to_facebook_page(message: str, youtube_url: str = "") -> dict:
     return result
 
 
+# ---------------- STEP 5: SEND TO WHATSAPP (CLOUD API) ----------------
+def send_to_whatsapp(title: str, caption: str, youtube_url: str = "") -> list:
+    if not (WHATSAPP_TOKEN and WHATSAPP_PHONE_NUMBER_ID and WHATSAPP_TO):
+        print("[WHATSAPP] Skipped (WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, or WHATSAPP_TO not set).")
+        return []
+
+    recipients = [num.strip() for num in WHATSAPP_TO.split(",") if num.strip()]
+    if not recipients:
+        print("[WHATSAPP] Skipped (no valid recipient numbers in WHATSAPP_TO).")
+        return []
+
+    body_text = f"*{title}*\n\n{caption}"
+    if youtube_url:
+        body_text += f"\n\nWatch Video: {youtube_url}"
+
+    url = f"https://graph.facebook.com/v22.0/{WHATSAPP_PHONE_NUMBER_ID}/messages"
+    headers = {
+        "Authorization": f"Bearer {WHATSAPP_TOKEN}",
+        "Content-Type": "application/json",
+    }
+
+    results = []
+    for phone in recipients:
+        payload = {
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": phone,
+            "type": "text",
+            "text": {
+                "preview_url": True,
+                "body": body_text[:4000],
+            },
+        }
+        resp = requests.post(url, headers=headers, json=payload, timeout=30)
+        if resp.status_code not in (200, 201):
+            raise RuntimeError(f"WhatsApp API error for {phone} ({resp.status_code}): {resp.text}")
+        data = resp.json()
+        print(f"[WHATSAPP] Sent to {phone}. Response: {data}")
+        results.append(data)
+
+    return results
+
+
 # ---------------- MAIN PIPELINE ----------------
 def main() -> None:
-    print(f"[PIPELINE] Starting Smart Classroom automation pipeline for {TARGET_GRADE} | {TARGET_LANGUAGE}...")
+    print(f"[PIPELINE] Starting Free Smart Classroom pipeline for {TARGET_GRADE} | {TARGET_LANGUAGE}...")
 
     lesson = generate_lesson_content(grade=TARGET_GRADE, language=TARGET_LANGUAGE)
-    video_file = render_video_with_photo(
+    video_file = render_free_classroom_video(
         photo_path=PHOTO_PATH,
         title=lesson["title"],
-        summary=lesson["summary"],
+        speech_script=lesson["speech_script"],
+        board_points=lesson["board_points"],
+        grade=TARGET_GRADE,
+        language=TARGET_LANGUAGE,
+        lang_code=LANG_CODE,
         output_path=VIDEO_OUTPUT_PATH,
     )
 
-    description = f"{lesson['title']}\n\n{lesson['summary']}\n\n{lesson['caption']}"
+    points_text = "\n".join([f"- {pt}" for pt in lesson["board_points"]])
+    description = f"{lesson['title']}\n\nKey Board Points:\n{points_text}\n\n{lesson['summary']}\n\n{lesson['caption']}"
     youtube_url = upload_to_youtube(
         video_path=video_file,
         title=lesson["title"],
@@ -245,8 +444,18 @@ def main() -> None:
         youtube_url=youtube_url,
     )
 
+    wa_results = send_to_whatsapp(
+        title=lesson["title"],
+        caption=lesson["caption"],
+        youtube_url=youtube_url,
+    )
+
     print("[PIPELINE] Completed successfully.")
-    print(f"[SUMMARY] YouTube URL: {youtube_url} | Facebook Post ID: {fb_result.get('id', 'N/A')}")
+    print(
+        f"[SUMMARY] YouTube URL: {youtube_url} | "
+        f"Facebook Post ID: {fb_result.get('id', 'N/A')} | "
+        f"WhatsApp Sent: {len(wa_results)}"
+    )
 
     if STATE_FILE.exists():
         _state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
