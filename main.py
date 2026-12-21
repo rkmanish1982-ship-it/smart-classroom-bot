@@ -2,6 +2,7 @@ import os
 import re
 import json
 import time
+import asyncio
 import textwrap
 import subprocess
 import urllib.request
@@ -57,6 +58,73 @@ if STATE_FILE.exists():
         TARGET_GRADE = f"Grade {_grade_str}" if _grade_str.isdigit() else _grade_str
 
 
+# ---------------- PRONUNCIATION & TITLE HELPERS ----------------
+PRONUNCIATION_MAP = {
+    r"\bAI\b": "ए आई",
+    r"\bAPI\b": "ए पी आई",
+    r"\bTTS\b": "टेक्स्ट टू स्पीच",
+    r"\bMCQ\b": "एम सी क्यू",
+    r"\bPYQ\b": "प्रीवियस ईयर क्वेश्चन",
+    r"\bNCERT\b": "एन सी ई आर टी",
+    r"\bCBSE\b": "सी बी एस ई",
+    r"\bFB\b": "फेसबुक",
+    r"\bYT\b": "यूट्यूब",
+    r"\bURL\b": "यू आर एल",
+    r"\bPDF\b": "पी डी एफ",
+    r"\bGK\b": "जी के",
+    r"\bGS\b": "जी एस",
+}
+
+GTTS_SAFE_LANG_MAP = {
+    "hi": "hi",
+    "en": "en",
+    "bn": "bn",
+    "mr": "mr",
+    "ta": "ta",
+    "te": "te",
+    "gu": "gu",
+    "kn": "kn",
+    "ml": "ml",
+    "pa": "pa",
+    "or": "hi",  # gTTS does not support 'or'; safe fallback to Hindi
+    "od": "hi",
+}
+
+
+def normalize_speech_text(text: str, lang_code: str = "hi") -> str:
+    cleaned = re.sub(r"[#*_`~]+", " ", text or "")
+    for pattern, replacement in PRONUNCIATION_MAP.items():
+        cleaned = re.sub(pattern, replacement, cleaned, flags=re.IGNORECASE)
+
+    # Punctuation pacing for natural pauses
+    cleaned = cleaned.replace(" - ", ", ").replace(" – ", ", ").replace(" | ", ". ")
+    cleaned = cleaned.replace("=", " बराबर ").replace("&", " और ")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+
+    if not cleaned:
+        base = (lang_code or "hi").split("-")[0].lower()
+        return "Hello students, welcome to today's smart classroom lesson." if base == "en" else (
+            "नमस्ते बच्चों, आज हम एक आसान और महत्वपूर्ण पाठ सीखेंगे।"
+        )
+    return cleaned[:1400]
+
+
+def build_attractive_title(raw_title: str, grade: str, language: str) -> str:
+    base_title = re.sub(r"\s+", " ", (raw_title or f"{grade} Smart Lesson")).strip()
+    lang_short = re.sub(r"\s*\(.*?\)", "", language).strip() or "Hindi"
+
+    hooks = [
+        f"🔥 {base_title} | {grade} ({lang_short}) - Alakh Pathshala",
+        f"⚡ 1 Minute Concept: {base_title} | {grade} Smart Class",
+        f"🎯 Exam Ready: {base_title} ({grade}) | Alakh Pathshala",
+    ]
+    idx = abs(hash(f"{base_title}:{grade}:{lang_short}")) % len(hooks)
+    chosen = hooks[idx]
+    if len(chosen) > 98:
+        chosen = f"🔥 {base_title[:62]} | {grade}"[:98]
+    return chosen
+
+
 # ---------------- STEP 1: GENERATE LESSON CONTENT ----------------
 def generate_lesson_content(grade: str, language: str) -> dict:
     if not GEMINI_API_KEY:
@@ -76,7 +144,7 @@ def generate_lesson_content(grade: str, language: str) -> dict:
         f"Also provide 3 short classroom board points (each max 7 words) in clean English/transliteration-safe text "
         f"for the classroom board display. "
         f"Return ONLY valid JSON with these exact keys:\n"
-        f'{{"title": "short catchy classroom lesson title (max 75 chars)", '
+        f'{{"title": "short catchy classroom lesson title (max 65 chars)", '
         f'"speech_script": "natural spoken teacher explanation in {language} (no emojis, no hashtags)", '
         f'"board_points": ["point 1", "point 2", "point 3"], '
         f'"summary": "clear 3-4 line summary for video description", '
@@ -110,14 +178,15 @@ def generate_lesson_content(grade: str, language: str) -> dict:
 
     if response is None:
         print(f"[CONTENT] All Gemini attempts failed ({last_err}). Using safe fallback lesson.", flush=True)
-        fallback_title = f"Smart Classroom - {grade} Daily Lesson"
+        fallback_raw = f"{grade} Daily Concept Booster"
         fallback_speech = (
             f"नमस्ते बच्चों, आज हम {grade} के लिए {language} में एक आसान पाठ सीखेंगे। "
             f"हर दिन थोड़ा-थोड़ा अभ्यास करने से पढ़ाई मज़ेदार और पक्की हो जाती है। "
             f"आइए आज के मुख्य बिंदुओं को दोहराते हैं और घर पर भी उनका अभ्यास करते हैं।"
         )
+        title = build_attractive_title(fallback_raw, grade, language)
         return {
-            "title": fallback_title,
+            "title": title,
             "speech_script": fallback_speech,
             "board_points": [
                 f"Class: {grade}",
@@ -125,7 +194,7 @@ def generate_lesson_content(grade: str, language: str) -> dict:
                 "Daily Practice & Recap",
             ],
             "summary": f"Daily smart classroom lesson for {grade} in {language} by Alakh Pathshala.",
-            "caption": f"{fallback_title}\n\n#AlakhPathshala #SmartClassroom #Education",
+            "caption": f"{title}\n\n#AlakhPathshala #SmartClassroom #Education #StudyTips",
         }
 
     raw_text = (response.text or "").strip()
@@ -139,19 +208,20 @@ def generate_lesson_content(grade: str, language: str) -> dict:
     except json.JSONDecodeError:
         data = {}
 
-    title = str(data.get("title") or f"Smart Classroom - {grade} Lesson").strip()[:85]
+    raw_title = str(data.get("title") or f"{grade} Smart Concept").strip()[:70]
+    title = build_attractive_title(raw_title, grade, language)
+
     speech_script = str(
         data.get("speech_script")
         or data.get("summary")
         or f"नमस्ते बच्चों, आज हम {grade} का एक बहुत ही अच्छा पाठ सीखेंगे। आइए इसे आसान उदाहरण के साथ समझते हैं।"
     ).strip()
-    speech_script = re.sub(r"[#*_`]+", " ", speech_script)
-    speech_script = re.sub(r"\s+", " ", speech_script).strip()[:1400]
+    speech_script = normalize_speech_text(speech_script, LANG_CODE)
 
     raw_points = data.get("board_points")
     if not isinstance(raw_points, list) or not raw_points:
         raw_points = [
-            f"Topic: {title[:34]}",
+            f"Topic: {raw_title[:34]}",
             f"Class: {grade} | {language}",
             "Key Concept & Daily Practice",
         ]
@@ -187,44 +257,57 @@ def _edge_voice_for_lang(lang_code: str) -> str:
         "ml": "ml-IN-MidhunNeural",
         "pa": "pa-IN-OjasNeural",
         "or": "or-IN-SubhasiniNeural",
+        "od": "or-IN-SubhasiniNeural",
         "as": "as-IN-YashicaNeural",
         "en": "en-IN-PrabhatNeural",
     }
-    return voices.get(lang_code.split("-")[0], "hi-IN-MadhurNeural")
+    return voices.get((lang_code or "hi").split("-")[0].lower(), "hi-IN-MadhurNeural")
 
 
 def _generate_free_tts_audio(speech_script: str, lang_code: str, audio_out_path: str) -> str:
-    base_lang = lang_code.split("-")[0] or "hi"
+    base_lang = (lang_code or "hi").split("-")[0].lower()
+    spoken_text = normalize_speech_text(speech_script, base_lang)
+    out_file = Path(audio_out_path)
+    out_file.parent.mkdir(parents=True, exist_ok=True)
 
+    # 1. Primary: edge-tts (supports Odia/Hindi/Indian languages & better pronunciation)
     try:
-        import asyncio
         import edge_tts
 
         voice = _edge_voice_for_lang(base_lang)
 
         async def _run_edge():
-            communicate = edge_tts.Communicate(text=speech_script, voice=voice)
-            await communicate.save(audio_out_path)
+            communicate = edge_tts.Communicate(text=spoken_text, voice=voice, rate="-4%")
+            await communicate.save(str(out_file))
 
         asyncio.run(_run_edge())
-        if Path(audio_out_path).exists() and Path(audio_out_path).stat().st_size > 500:
-            print(f"[AUDIO] Generated voiceover via edge-tts ({voice}) -> {audio_out_path}", flush=True)
-            return audio_out_path
+        if out_file.exists() and out_file.stat().st_size > 500:
+            print(f"[AUDIO] Generated voiceover via edge-tts ({voice}) -> {out_file}", flush=True)
+            return str(out_file)
     except Exception as exc:
         print(f"[AUDIO] edge-tts fallback triggered: {exc}", flush=True)
 
-    try:
-        from gtts import gTTS
+    # 2. Fallback: gTTS with safe language mapping ('or' -> 'hi')
+    gtts_candidates = []
+    mapped = GTTS_SAFE_LANG_MAP.get(base_lang, "hi")
+    for cand in (mapped, "hi", "en"):
+        if cand not in gtts_candidates:
+            gtts_candidates.append(cand)
 
-        tts = gTTS(text=speech_script, lang=base_lang, slow=False)
-        tts.save(audio_out_path)
-        if Path(audio_out_path).exists() and Path(audio_out_path).stat().st_size > 500:
-            print(f"[AUDIO] Generated voiceover via gTTS ({base_lang}) -> {audio_out_path}", flush=True)
-            return audio_out_path
-    except Exception as exc:
-        raise RuntimeError(f"Free TTS generation failed for language '{base_lang}': {exc}")
+    last_err = None
+    for gtts_lang in gtts_candidates:
+        try:
+            from gtts import gTTS
 
-    raise RuntimeError("Generated audio file is missing or empty.")
+            tts = gTTS(text=spoken_text, lang=gtts_lang, slow=False)
+            tts.save(str(out_file))
+            if out_file.exists() and out_file.stat().st_size > 500:
+                print(f"[AUDIO] Generated voiceover via gTTS ({gtts_lang}) -> {out_file}", flush=True)
+                return str(out_file)
+        except Exception as exc:
+            last_err = exc
+
+    raise RuntimeError(f"Free TTS generation failed for language '{base_lang}': {last_err}")
 
 
 def _get_audio_duration_sec(audio_path: str, fallback_sec: int = 45) -> float:
@@ -248,7 +331,7 @@ def _get_audio_duration_sec(audio_path: str, fallback_sec: int = 45) -> float:
 
 # ---------------- STEP 2B: RENDER REALISTIC SMART CLASSROOM VIDEO ----------------
 def _ascii_board_text(text: str) -> str:
-    cleaned = text.encode("ascii", "ignore").decode("ascii")
+    cleaned = (text or "").encode("ascii", "ignore").decode("ascii")
     cleaned = re.sub(r"[^A-Za-z0-9 .,!?()-]+", " ", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned
@@ -306,7 +389,6 @@ def render_free_classroom_video(
     t2 = round(total_dur * 0.40, 2)
     t3 = round(total_dur * 0.65, 2)
 
-    # Full classroom stage with subtle animated zoom/pan on teacher portrait and timed board reveal
     filter_complex = (
         f"color=c=0x0F172A:s=1280x720:r={fps},setsar=1,format=rgba[wall];"
         f"[wall]drawbox=x=0:y=560:w=1280:h=160:color=0x1E293B@1.0:t=fill,"
@@ -388,7 +470,7 @@ def upload_to_youtube(video_path: str, title: str, description: str) -> str:
 
     body = {
         "snippet": {
-            "title": title,
+            "title": title[:100],
             "description": description,
             "tags": ["ALAKH PATHSHALA", "Smart Classroom", TARGET_GRADE, TARGET_LANGUAGE, "Education"],
             "categoryId": "27",
